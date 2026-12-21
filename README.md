@@ -41,3 +41,4 @@ npm run build
 ```
 
 Deploy directly via AI Studio Publish to obtain a live HTTPS URL.
+given live link is here:https://life-on-land-d3uh.onrender.com
