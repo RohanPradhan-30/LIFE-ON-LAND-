@@ -1,0 +1,349 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'rohanp03120@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isSafeImageUrl(url) {
+      return url is string &&
+        url.size() <= 500 &&
+        url.matches('^(|https://.*|/src/assets/images/.*)$');
+    }
+
+    function isValidDateString(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (No existing() or diff() inside helpers)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, expectedUid) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'mobile', 'role', 'accountStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'fullName', 'email', 'mobile', 'role', 'accountStatus', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == expectedUid && isValidId(data.uid) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        data.mobile is string && data.mobile.size() <= 25 &&
+        data.role in ['user', 'admin'] &&
+        data.accountStatus in ['active', 'suspended'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicContributor(data, expectedUid) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == expectedUid && isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data, expectedUid) {
+      return data.keys().hasAll(['uid', 'grantedAt']) &&
+        data.keys().hasOnly(['uid', 'grantedAt']) &&
+        data.uid is string && data.uid == expectedUid && isValidId(data.uid) &&
+        data.grantedAt is timestamp;
+    }
+
+    function isValidPlantation(data) {
+      return data.keys().hasAll([
+          'userId', 'planterName', 'treeName', 'location', 'plantationDate',
+          'treeCount', 'description', 'imageUrl', 'approvalStatus', 'reviewNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'planterName', 'treeName', 'location', 'plantationDate',
+          'treeCount', 'description', 'imageUrl', 'approvalStatus', 'reviewNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.planterName is string && data.planterName.size() >= 2 && data.planterName.size() <= 100 &&
+        data.treeName is string && data.treeName.size() >= 2 && data.treeName.size() <= 120 &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 160 &&
+        isValidDateString(data.plantationDate) &&
+        data.treeCount is int && data.treeCount >= 1 && data.treeCount <= 50000 &&
+        data.description is string && data.description.size() <= 1000 &&
+        isSafeImageUrl(data.imageUrl) &&
+        data.approvalStatus in ['pending', 'approved', 'rejected'] &&
+        data.reviewNote is string && data.reviewNote.size() <= 300 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAwareness(data) {
+      return data.keys().hasAll([
+          'title', 'category', 'summary', 'description', 'imageUrl',
+          'keyPoints', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'category', 'summary', 'description', 'imageUrl',
+          'keyPoints', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+        data.category in ['Forests', 'Biodiversity', 'Planting', 'Deforestation', 'Wildlife', 'Tips', 'Sustainability'] &&
+        data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 300 &&
+        data.description is string && data.description.size() >= 20 && data.description.size() <= 2500 &&
+        isSafeImageUrl(data.imageUrl) &&
+        data.keyPoints is string && data.keyPoints.size() <= 600 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['userId', 'actorName', 'activityType', 'activityDescription', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'actorName', 'activityType', 'activityDescription', 'createdAt']) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 100 &&
+        data.activityType in [
+          'plantation_created',
+          'plantation_updated',
+          'plantation_deleted',
+          'plantation_approved',
+          'plantation_rejected',
+          'awareness_published',
+          'account_registered',
+          'account_status_changed'
+        ] &&
+        data.activityDescription is string && data.activityDescription.size() >= 3 && data.activityDescription.size() <= 300 &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /users/{userId} (PII Isolated)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner(userId) && incoming().role == 'user' && incoming().accountStatus == 'active') ||
+          isAdmin()
+        );
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Owner profile details update (cannot alter role or accountStatus)
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().accountStatus == existing().accountStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'mobile', 'updatedAt'])
+          ) ||
+          // Action: Admin account moderation
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'mobile', 'role', 'accountStatus', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /publicContributors/{userId} (Non-PII Member Index)
+    // -------------------------------------------------------------------------
+    match /publicContributors/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if true;
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isValidPublicContributor(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isOwner(userId) || isAdmin());
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidPublicContributor(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /admins/{userId} (Trusted Admin Registry)
+    // -------------------------------------------------------------------------
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAdminMarker(incoming(), userId) &&
+        incoming().grantedAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /plantations/{plantationId}
+    // -------------------------------------------------------------------------
+    match /plantations/{plantationId} {
+      allow get: if isValidId(plantationId) && (
+        existing().approvalStatus == 'approved' ||
+        isOwner(existing().userId) ||
+        isAdmin()
+      );
+
+      allow list: if resource.data.approvalStatus == 'approved' ||
+        (isSignedIn() && resource.data.userId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isVerified() &&
+        isValidId(plantationId) &&
+        isValidPlantation(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            incoming().userId == request.auth.uid &&
+            incoming().approvalStatus == 'pending' &&
+            incoming().reviewNote == ''
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isVerified() &&
+        isValidId(plantationId) &&
+        isValidPlantation(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Owner edits details and re-submits for review
+          (
+            isOwner(existing().userId) &&
+            existing().approvalStatus != 'approved' &&
+            incoming().approvalStatus == 'pending' &&
+            incoming().reviewNote == existing().reviewNote &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'planterName', 'treeName', 'location', 'plantationDate',
+              'treeCount', 'description', 'imageUrl', 'approvalStatus', 'updatedAt'
+            ])
+          ) ||
+          // Action: Admin moderates or edits plantation record
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'planterName', 'treeName', 'location', 'plantationDate',
+              'treeCount', 'description', 'imageUrl', 'approvalStatus',
+              'reviewNote', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified() &&
+        isValidId(plantationId) &&
+        (isOwner(existing().userId) || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /awareness/{contentId}
+    // -------------------------------------------------------------------------
+    match /awareness/{contentId} {
+      allow get: if isValidId(contentId);
+      allow list: if true;
+
+      allow create: if isAdmin() &&
+        isValidId(contentId) &&
+        isValidAwareness(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(contentId) &&
+        isValidAwareness(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'summary', 'description', 'imageUrl', 'keyPoints', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(contentId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /activityLogs/{activityId}
+    // -------------------------------------------------------------------------
+    match /activityLogs/{activityId} {
+      allow get: if isValidId(activityId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
+
+      allow create: if isVerified() &&
+        isValidId(activityId) &&
+        isValidActivityLog(incoming()) &&
+        incoming().createdAt == request.time &&
+        (
+          (
+            incoming().userId == request.auth.uid &&
+            incoming().activityType in [
+              'plantation_created',
+              'plantation_updated',
+              'plantation_deleted',
+              'account_registered'
+            ]
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(activityId);
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Life on Land",
+  "description": "Environmental protection system for tree plantation tracking, ecological awareness, and real-time reforestation progress monitoring.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
